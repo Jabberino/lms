@@ -371,3 +371,74 @@ class TestEvaluatorRoleCRUD(BaseTestUtils):
 		frappe.set_user(self.test_user.email)
 		self.assertRaises(frappe.PermissionError, save_role, self.test_user.email, "Course Creator", 1)
 		frappe.set_user("Administrator")
+
+
+class TestCourseEvaluatorUserDeletion(BaseTestUtils):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		suffix = frappe.generate_hash(length=6).lower()
+		cls.instructor = cls._create_user(
+			f"eval-del-inst-{suffix}@example.com", "Inst", "Ructor", ["Course Creator"]
+		)
+
+	def _create_user_with_evaluator(self, prefix):
+		email = f"{prefix}-{frappe.generate_hash(length=6).lower()}@example.com"
+		self._create_user(email, "Eval", "User", ["Batch Evaluator"])
+		evaluator = frappe.new_doc("Course Evaluator")
+		evaluator.evaluator = email
+		evaluator.append("schedule", {"day": "Monday", "start_time": "10:00:00", "end_time": "12:00:00"})
+		evaluator.save()
+		return email
+
+	def test_deleting_user_removes_unreferenced_course_evaluator(self):
+		frappe.set_user("Administrator")
+		email = self._create_user_with_evaluator("eval-desk-del")
+
+		self.assertTrue(frappe.db.exists("User", email))
+		self.assertTrue(frappe.db.exists("Course Evaluator", email))
+		self.assertTrue(frappe.db.exists("Evaluator Schedule", {"parent": email}))
+		self.assertTrue(frappe.db.exists("Has Role", {"parent": email, "role": "Batch Evaluator"}))
+
+		frappe.delete_doc("User", email)
+
+		self.assertFalse(frappe.db.exists("User", email))
+		self.assertFalse(frappe.db.exists("Course Evaluator", email))
+		self.assertFalse(frappe.db.exists("Evaluator Schedule", {"parent": email}))
+		self.assertFalse(frappe.db.exists("Has Role", {"parent": email, "role": "Batch Evaluator"}))
+
+	def test_force_deleting_user_removes_referenced_course_evaluator(self):
+		frappe.set_user("Administrator")
+		email = self._create_user_with_evaluator("eval-force-del")
+		course = self._create_course(
+			title=f"Eval Force Course {frappe.generate_hash(length=6)}",
+			instructor=self.instructor.name,
+		)
+		course.evaluator = email
+		course.save()
+
+		frappe.delete_doc("User", email, force=True)
+
+		self.assertFalse(frappe.db.exists("User", email))
+		self.assertFalse(frappe.db.exists("Course Evaluator", email))
+		self.assertFalse(frappe.db.exists("Evaluator Schedule", {"parent": email}))
+		self.assertFalse(frappe.db.exists("Has Role", {"parent": email, "role": "Batch Evaluator"}))
+
+	def test_failed_course_evaluator_delete_keeps_batch_evaluator_role(self):
+		frappe.set_user("Administrator")
+		email = self._create_user_with_evaluator("eval-direct-del")
+		course = self._create_course(
+			title=f"Eval Linked Course {frappe.generate_hash(length=6)}",
+			instructor=self.instructor.name,
+		)
+		course.evaluator = email
+		course.save()
+
+		with self.assertRaises(frappe.LinkExistsError):
+			frappe.delete_doc("Course Evaluator", email)
+
+		self.assertTrue(frappe.db.exists("User", email))
+		self.assertTrue(frappe.db.exists("Course Evaluator", email))
+		self.assertTrue(frappe.db.exists("Evaluator Schedule", {"parent": email}))
+		self.assertTrue(frappe.db.exists("Has Role", {"parent": email, "role": "Batch Evaluator"}))
+		self.assertEqual(frappe.db.get_value("LMS Course", course.name, "evaluator"), email)

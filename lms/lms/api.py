@@ -3025,7 +3025,16 @@ def delete_member(user: str):
 	if not frappe.db.exists("User", user):
 		frappe.throw(_("User {0} does not exist.").format(user))
 	check_can_manage_member(user)
-	frappe.delete_doc("User", user, ignore_permissions=True)
+	frappe.db.savepoint("delete_member")
+	try:
+		# nosemgrep: lms-unjustified-ignore-permissions - Moderator-only; check_can_manage_member above blocks System Managers, Administrator, Guest, and self
+		frappe.delete_doc("User", user, ignore_permissions=True)
+	except Exception:
+		frappe.db.rollback(save_point="delete_member")
+		frappe.clear_cache(user=user)
+		raise
+	else:
+		frappe.db.release_savepoint("delete_member")
 	frappe.clear_cache(user=user)
 	return True
 

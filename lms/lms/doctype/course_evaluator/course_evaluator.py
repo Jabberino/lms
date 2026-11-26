@@ -5,6 +5,7 @@ from datetime import datetime
 
 import frappe
 from frappe import _
+from frappe.model.delete_doc import check_if_doc_is_dynamically_linked, check_if_doc_is_linked
 from frappe.model.document import Document
 from frappe.utils import add_days, get_time, getdate, nowdate, nowtime
 
@@ -23,6 +24,9 @@ class CourseEvaluator(Document):
 		self.validate_unavailability()
 
 	def on_trash(self):
+		if not self.flags.force_delete:
+			check_if_doc_is_linked(self)
+			check_if_doc_is_dynamically_linked(self)
 		# Direct row delete, not User.remove_roles: see validate_evaluator_role.
 		frappe.db.delete("Has Role", {"parent": self.evaluator, "role": "Batch Evaluator"})
 		frappe.clear_cache(user=self.evaluator)

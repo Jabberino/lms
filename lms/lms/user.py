@@ -27,6 +27,19 @@ def add_lms_student_role(doc, method):
 	doc.append_roles("LMS Student")
 
 
+def delete_course_evaluator(doc, method=None):
+	evaluator = frappe.db.get_value("Course Evaluator", {"evaluator": doc.name}, "name")
+	if not evaluator:
+		return
+	# nosemgrep: lms-unjustified-ignore-permissions - deleting User already passed permission checks; Course Evaluator is a satellite record of that User
+	frappe.delete_doc(
+		"Course Evaluator",
+		evaluator,
+		ignore_permissions=True,
+		force=bool(doc.flags.force_delete),
+	)
+
+
 # nosemgrep: frappe-semgrep-rules.rules.security.guest-whitelisted-method
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 @rate_limit(limit=get_signup_limit, seconds=60)
